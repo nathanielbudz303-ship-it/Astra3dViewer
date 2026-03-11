@@ -1,0 +1,216 @@
+const sc = addControl("sc", "Drone Scale", 10, 100, 48);
+const rs = addControl("rs", "Rotor Speed", 1, 30, 14);
+const tp = addControl("tp", "Thrust Glow", 0, 3, 1.2);
+const drift = addControl("drift", "Flight Drift", 0, 6, 2.2);
+
+const TAU = 6.283185307;
+const PI = 3.141592654;
+const norm = i / count;
+const numRotors = 6;
+
+const hoverY = Math.sin(time * 0.9) * drift * 0.5 + Math.cos(time * 0.6) * drift * 0.25;
+const yaw = time * 0.15;
+const pitchAmt = Math.sin(time * 0.45) * 0.06;
+const rollAmt = Math.cos(time * 0.65) * 0.05;
+const driftX = Math.sin(time * 0.25) * drift * 0.4;
+const driftZ = Math.cos(time * 0.35) * drift * 0.35;
+
+let px = 0;
+let py = 0;
+let pz = 0;
+let h = 0.0;
+let sat = 0.0;
+let l = 0.5;
+
+const ringR = sc * 0.92;
+const ringW = sc * 0.22;
+const ringH = sc * 0.08;
+const platR = sc * 0.68;
+const domeR = sc * 0.13;
+const armLen = sc * 0.52;
+const rotorR = sc * 0.16;
+
+if (norm < 0.58) {
+  const rn = norm / 0.58;
+  const tAng = rn * TAU * 80;
+  const crossT = ((i * 7) % 97) / 97.0;
+  const crossAng = crossT * TAU;
+  const airfoilX = Math.cos(crossAng);
+  const airfoilY = Math.sin(crossAng);
+  const leadBulge = 1.0 + 0.35 * Math.max(0, -airfoilX);
+  const trailTaper = 1.0 - 0.2 * Math.max(0, airfoilX);
+  const widthMod = leadBulge * trailTaper;
+  const profileW = ringW * widthMod;
+  const heightSquash = 0.55 + 0.45 * (1.0 - Math.abs(airfoilX));
+  const profileH = ringH * heightSquash;
+  const offX = airfoilX * profileW;
+  const offY = airfoilY * profileH;
+  const outerR = ringR + offX;
+  px = Math.cos(tAng) * outerR;
+  py = offY;
+  pz = Math.sin(tAng) * outerR;
+  const topLight = 0.15 + Math.max(0, airfoilY) * 0.35;
+  const specHit = Math.max(0, Math.cos(tAng - time * 0.3 + 0.5)) * 0.12;
+  const edgeLight = (1.0 - Math.abs(airfoilX)) * 0.08;
+  const rimGlow = Math.max(0, Math.cos(crossAng + 1.2)) * 0.06;
+  h = 0.6; sat = 0.03; l = topLight + specHit + edgeLight + rimGlow;
+} else if (norm < 0.63) {
+  const en = (norm - 0.58) / 0.05;
+  const edgeAng = en * TAU;
+  const sides = 8;
+  const sectorAng = TAU / sides;
+  const sector = Math.floor(edgeAng / sectorAng);
+  const sectorT = (edgeAng - sector * sectorAng) / sectorAng;
+  const a1 = sector * sectorAng + PI / sides;
+  const a2 = (sector + 1) * sectorAng + PI / sides;
+  const ex = Math.cos(a1) * platR * (1 - sectorT) + Math.cos(a2) * platR * sectorT;
+  const ez = Math.sin(a1) * platR * (1 - sectorT) + Math.sin(a2) * platR * sectorT;
+  const edgeH = sc * 0.025;
+  const ey = ((i % 3) - 1) * edgeH;
+  px = ex; py = ey - ringH * 0.2; pz = ez;
+  h = 0.0; sat = 0.0; l = 0.13 + Math.sin(sector * 1.2) * 0.02;
+} else if (norm < 0.72) {
+  const fn = (norm - 0.63) / 0.09;
+  const fillI = Math.floor(fn * 1200);
+  const fillRow = Math.floor(fillI / 34);
+  const fillCol = fillI % 34;
+  const fr = (fillRow / 35) * platR * 0.94;
+  const fa = (fillCol / 34) * TAU + fillRow * 0.27;
+  const sides = 8;
+  const sectorAng = TAU / sides;
+  const fSector = Math.floor(((fa % TAU) + TAU) % TAU / sectorAng);
+  const midAng = (fSector + 0.5) * sectorAng + PI / sides;
+  const angDiff = fa - midAng;
+  const cosD = Math.cos(angDiff);
+  const maxR = cosD > 0.01 ? platR * Math.cos(PI / sides) / cosD : platR;
+  const inside = fr < Math.min(maxR, platR) ? 1.0 : 0.0;
+  px = Math.cos(fa) * fr * inside;
+  py = -ringH * 0.2;
+  pz = Math.sin(fa) * fr * inside;
+  const panel = Math.sin(fr * 0.5 + fa * 3) * 0.015;
+  h = 0.6; sat = 0.015; l = 0.1 + panel + (1 - fr / platR) * 0.03;
+} else if (norm < 0.77) {
+  const dn = (norm - 0.72) / 0.05;
+  const dAng = dn * TAU * 28;
+  const dPhi = dn * PI;
+  const dSin = Math.sin(dPhi);
+  const dCos = Math.cos(dPhi);
+  const dR = domeR * Math.abs(dSin);
+  px = Math.cos(dAng) * dR;
+  py = dCos * domeR * 0.8 + ringH * 0.5;
+  pz = Math.sin(dAng) * dR;
+  const spec = Math.max(0, Math.cos(dAng - time * 0.6) * Math.abs(dSin));
+  const fresnel = (1 - Math.abs(dSin)) * 0.12;
+  h = 0.58; sat = 0.06; l = 0.38 + spec * 0.4 + fresnel + Math.abs(dSin) * 0.08;
+} else if (norm < 0.82) {
+  const an = (norm - 0.77) / 0.05;
+  const armIdx = Math.floor(an * numRotors);
+  const armT = (an * numRotors) - armIdx;
+  const armAng = armIdx / numRotors * TAU;
+  const reach = (0.18 + armT * 0.82) * armLen;
+  const thick = Math.sin(armT * PI) * sc * 0.014;
+  const side = ((i % 3) - 1) * thick;
+  px = Math.cos(armAng) * reach;
+  py = side * 0.25;
+  pz = Math.sin(armAng) * reach;
+  const cAng = armAng + PI * 0.5;
+  px += Math.cos(cAng) * side;
+  pz += Math.sin(cAng) * side;
+  h = 0.0; sat = 0.0; l = 0.28 + armT * 0.1;
+} else if (norm < 0.92) {
+  const rn2 = (norm - 0.82) / 0.10;
+  const rotorIdx = Math.floor(rn2 * numRotors);
+  const rLocal = (rn2 * numRotors) - rotorIdx;
+  const rAng = rotorIdx / numRotors * TAU;
+  const cx = Math.cos(rAng) * armLen;
+  const cz = Math.sin(rAng) * armLen;
+  const bladeCount = 2;
+  const bladeIdx = Math.floor(rLocal * bladeCount * 25) % bladeCount;
+  const bladePhase = bladeIdx / bladeCount * TAU;
+  const discR = rLocal * rotorR;
+  const spin = time * rs * TAU + bladePhase + rotorIdx * (TAU / numRotors * 0.5);
+  const bAng = spin + rLocal * 0.15;
+  const bW = Math.sin(rLocal * PI) * sc * 0.007;
+  px = cx + Math.cos(bAng) * discR;
+  py = ringH * 0.1 + Math.sin(bAng * 2 + spin) * bW;
+  pz = cz + Math.sin(bAng) * discR;
+  const blur = 0.4 + Math.sin(time * 20 + bAng * 3) * 0.12;
+  h = 0.57; sat = 0.12; l = 0.32 + blur * rLocal;
+} else if (norm < 0.96) {
+  const tn = (norm - 0.92) / 0.04;
+  const tIdx = Math.floor(tn * numRotors);
+  const tLocal = (tn * numRotors) - tIdx;
+  const tAng = tIdx / numRotors * TAU;
+  const cx = Math.cos(tAng) * armLen;
+  const cz = Math.sin(tAng) * armLen;
+  const drop = tLocal * tLocal * sc * tp * 0.3;
+  const spread = tLocal * rotorR * 0.45;
+  const swirl = tLocal * TAU * 2 + time * rs * 0.25 + i * 0.023;
+  px = cx + Math.cos(swirl) * spread;
+  py = -ringH * 0.6 - drop;
+  pz = cz + Math.sin(swirl) * spread;
+  const fade = 1 - tLocal;
+  h = 0.57; sat = 0.5 * fade; l = 0.4 * fade * fade * tp * 0.4;
+} else if (norm < 0.985) {
+  const gn = (norm - 0.96) / 0.025;
+  const legCount = 3;
+  const legIdx = Math.floor(gn * legCount);
+  const legT = (gn * legCount) - legIdx;
+  const legAng = (legIdx * 2 + 1) / numRotors * TAU;
+  const legBaseR = platR * 0.5;
+  const legDrop = sc * 0.2;
+  const legSpread = sc * 0.05;
+  const footLen = sc * 0.1;
+  const isStrut = legT < 0.55 ? 1 : 0;
+  const isFoot = 1 - isStrut;
+  const strutT = Math.min(legT / 0.55, 1.0);
+  const footT = Math.max((legT - 0.55) / 0.45, 0.0);
+  const ly = isStrut * (-ringH * 0.4 - strutT * legDrop) + isFoot * (-ringH * 0.4 - legDrop);
+  const lOut = isStrut * (legBaseR + strutT * legSpread) + isFoot * (legBaseR + legSpread + (footT - 0.5) * footLen);
+  const lWide = ((i % 2) - 0.5) * sc * 0.008;
+  px = Math.cos(legAng) * lOut + Math.cos(legAng + PI * 0.5) * lWide;
+  py = ly;
+  pz = Math.sin(legAng) * lOut + Math.sin(legAng + PI * 0.5) * lWide;
+  h = 0.0; sat = 0.0; l = 0.25;
+} else {
+  const ln2 = (norm - 0.985) / 0.015;
+  const ledTotal = numRotors * 2;
+  const ledIdx = Math.floor(ln2 * ledTotal);
+  const ledMicro = (ln2 * ledTotal) - ledIdx;
+  const ledIsOuter = ledIdx >= numRotors ? 1 : 0;
+  const ledArmI = ledIdx % numRotors;
+  const ledArmAng = ledArmI / numRotors * TAU;
+  const ledRad = (1 - ledIsOuter) * armLen * 0.85 + ledIsOuter * (ringR - ringW * 0.5);
+  const pulse = Math.sin(time * 3.5 + ledArmI * (TAU / numRotors)) * 0.5 + 0.5;
+  const mAng = ledMicro * TAU * 4;
+  const dotR = sc * 0.01;
+  px = Math.cos(ledArmAng) * ledRad + Math.cos(mAng) * dotR;
+  py = ringH * 0.35 + Math.sin(mAng) * dotR;
+  pz = Math.sin(ledArmAng) * ledRad + Math.sin(mAng * 1.1) * dotR;
+  const isFront = ledArmI < 3 ? 1 : 0;
+  h = isFront * 0.35 + (1 - isFront) * 0.0;
+  sat = 0.9; l = 0.35 + pulse * 0.5;
+}
+
+const cosY = Math.cos(yaw);
+const sinY = Math.sin(yaw);
+const rx = px * cosY - pz * sinY;
+const rz1 = px * sinY + pz * cosY;
+const cosP = Math.cos(pitchAmt);
+const sinP = Math.sin(pitchAmt);
+const ry1 = py * cosP - rz1 * sinP;
+const rz2 = py * sinP + rz1 * cosP;
+const cosR = Math.cos(rollAmt);
+const sinR = Math.sin(rollAmt);
+const rx2 = rx * cosR - ry1 * sinR;
+const ry2 = rx * sinR + ry1 * cosR;
+
+target.set(rx2 + driftX, ry2 + hoverY, rz2 + driftZ);
+color.setHSL(h, sat, l);
+
+if (i === 0) {
+  setInfo("ASTRA Hexacopter", "Ducted 6-rotor UAV | Airfoil shroud ring | Octagonal platform | Chrome sensor dome");
+  annotate("name", new THREE.Vector3(driftX, hoverY + sc * 0.65, driftZ), "ASTRA");
+  annotate("ring", new THREE.Vector3(driftX + ringR * 0.72, hoverY, driftZ + ringR * 0.72), "Airfoil Shroud");
+  annotate("dome", new THREE.Vector3(driftX, hoverY + domeR * 2.2, driftZ), "Sensor Dome");
+}

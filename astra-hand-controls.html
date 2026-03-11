@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ASTRA — Hand-Controlled Particle Drone</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap');
+
+    *,
+    *::before,
+    *::after {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    :root {
+      --bg: #0a0a0f;
+      --surface: rgba(255, 255, 255, 0.04);
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #e8e8ec;
+      --text-dim: rgba(255, 255, 255, 0.4);
+      --accent: #5b8af5;
+      --accent-glow: rgba(91, 138, 245, 0.25);
+      --green: #4ade80;
+      --red: #f87171;
+      --orange: #fb923c;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Outfit', sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+      cursor: grab;
+    }
+
+    body:active {
+      cursor: grabbing;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    #renderer-container {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+    }
+
+    /* ── HUD ── */
+    #hud {
+      position: fixed;
+      top: 28px;
+      left: 32px;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    #hud-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
+
+    #hud-desc {
+      font-size: 11px;
+      font-weight: 300;
+      color: var(--text-dim);
+      max-width: 340px;
+      line-height: 1.5;
+    }
+
+    /* ── Stats ── */
+    #stats {
+      position: fixed;
+      top: 28px;
+      right: 32px;
+      z-index: 10;
+      text-align: right;
+      pointer-events: none;
+    }
+
+    #stats .stat-row {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 300;
+      color: var(--text-dim);
+      margin-bottom: 3px;
+    }
+
+    #stats .stat-value {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    /* ── Controls Panel ── */
+    #controls-panel {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      gap: 24px;
+      padding: 16px 28px;
+      background: var(--surface);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      min-width: 100px;
+    }
+
+    .control-label {
+      font-size: 9px;
+      font-weight: 500;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+
+    .control-value {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--text);
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100px;
+      height: 3px;
+      background: var(--border);
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent-glow);
+      cursor: pointer;
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent-glow);
+      border: none;
+    }
+
+    /* ── Webcam Feed ── */
+    #cam-container {
+      position: fixed;
+      top: 80px;
+      right: 32px;
+      z-index: 20;
+      width: 220px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #000;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+      transition: opacity 0.3s ease;
+    }
+
+    #cam-container.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #webcam {
+      width: 100%;
+      display: block;
+      transform: scaleX(-1);
+      opacity: 0;
+      position: absolute;
+    }
+
+    #cam-canvas {
+      position: relative;
+      display: block;
+      width: 100%;
+      aspect-ratio: 4/3;
+      transform: scaleX(-1);
+      pointer-events: none;
+      background: #000;
+    }
+
+    #cam-status {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 6px 10px;
+      font-size: 9px;
+      font-weight: 500;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      text-align: center;
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(8px);
+    }
+
+    #cam-status .dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    /* ── Gesture indicator ── */
+    #gesture-indicator {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 15;
+      pointer-events: none;
+      text-align: center;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+
+    #gesture-indicator.visible {
+      opacity: 1;
+    }
+
+    #gesture-icon {
+      display: none;
+    }
+
+    #gesture-label {
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    /* ── Hand toggle button ── */
+    #hand-toggle {
+      position: fixed;
+      top: 80px;
+      right: 32px;
+      z-index: 25;
+      padding: 10px 16px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      color: var(--text);
+      font-family: 'Outfit', sans-serif;
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    #hand-toggle:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: var(--accent);
+    }
+
+    #hand-toggle.active {
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    /* ── Annotations ── */
+    .annotation {
+      position: absolute;
+      pointer-events: none;
+      z-index: 5;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      font-weight: 400;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.55);
+      text-shadow: 0 0 8px rgba(91, 138, 245, 0.3);
+      white-space: nowrap;
+      transition: opacity 0.3s ease;
+    }
+
+    .annotation::before {
+      content: '';
+      display: inline-block;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 6px var(--accent-glow);
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    #hint {
+      position: fixed;
+      bottom: 85px;
+      right: 32px;
+      z-index: 10;
+      font-size: 10px;
+      font-weight: 300;
+      color: var(--text-dim);
+      pointer-events: none;
+      opacity: 0.6;
+      text-align: right;
+      line-height: 1.6;
+    }
+
+    #brand {
+      position: fixed;
+      bottom: 100px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      pointer-events: none;
+      text-align: center;
+    }
+
+    #brand-name {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.35em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.12);
+    }
+
+    @media (max-width: 700px) {
+      #controls-panel {
+        flex-wrap: wrap;
+        gap: 14px;
+        padding: 12px 18px;
+        max-width: 90vw;
+      }
+
+      .control-group {
+        min-width: 80px;
+      }
+
+      input[type="range"] {
+        width: 80px;
+      }
+
+      #cam-container {
+        width: 160px;
+        top: 65px;
+        right: 12px;
+      }
+
+      #hand-toggle {
+        top: 65px;
+        right: 12px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <div id="renderer-container"></div>
+
+  <div id="hud">
+    <div id="hud-title">ASTRA Hexacopter</div>
+    <div id="hud-desc">Ducted 6-rotor UAV — Airfoil ring — Avionics bay — Hand tracking enabled</div>
+  </div>
+
+  <div id="stats">
+    <div class="stat-row">PARTICLES <span class="stat-value" id="stat-count">150,000</span></div>
+    <div class="stat-row">FPS <span class="stat-value" id="stat-fps">60</span></div>
+  </div>
+
+  <button id="hand-toggle">ENABLE HAND CONTROLS</button>
+
+  <div id="cam-container" class="hidden">
+    <video id="webcam" autoplay playsinline></video>
+    <canvas id="cam-canvas"></canvas>
+    <div id="cam-status"><span class="dot" style="background:var(--orange)"></span>INITIALIZING...</div>
+  </div>
+
+  <div id="gesture-indicator">
+    <div id="gesture-icon"></div>
+    <div id="gesture-label"></div>
+  </div>
+
+  <div id="controls-panel"></div>
+  <div id="brand">
+    <div id="brand-name">ASTRA — Hand Controlled</div>
+  </div>
+  <div id="hint">
+    Mouse: drag orbit · scroll zoom · right-click pan<br>
+    Hands: point finger orbit · peace sign zoom · flat hand pan · fist pause
+  </div>
+
+  <script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.163.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/"
+  }
+}
+</script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // ═════════════════════════════════════════
+    // SCENE SETUP
+    // ═════════════════════════════════════════
+    const PARTICLE_COUNT = 150000;
+    const LERP_SPEED = 0.08;
+
+    const container = document.getElementById('renderer-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x08080e);
+    scene.fog = new THREE.FogExp2(0x08080e, 0.003);
+
+    const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 1000);
+    camera.position.set(55, 35, 75);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(renderer.domElement);
+
+    const orbitControls = new OrbitControls(camera, renderer.domElement);
+    orbitControls.enableDamping = true;
+    orbitControls.dampingFactor = 0.06;
+    orbitControls.rotateSpeed = 0.6;
+    orbitControls.zoomSpeed = 0.8;
+    orbitControls.panSpeed = 0.5;
+    orbitControls.minDistance = 15;
+    orbitControls.maxDistance = 250;
+    orbitControls.target.set(0, 0, 0);
+
+    const gridHelper = new THREE.GridHelper(300, 60, 0x1a1a2e, 0x0e0e18);
+    gridHelper.position.y = -30;
+    scene.add(gridHelper);
+    scene.add(new THREE.AmbientLight(0x303050, 0.4));
+
+    // ═════════════════════════════════════════
+    // PARTICLE TEXTURE
+    // ═════════════════════════════════════════
+    function createParticleTexture() {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.3, 'rgba(255,255,255,0.7)');
+      g.addColorStop(0.7, 'rgba(255,255,255,0.15)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+      const t = new THREE.CanvasTexture(c); t.needsUpdate = true; return t;
+    }
+
+    // ═════════════════════════════════════════
+    // PARTICLES
+    // ═════════════════════════════════════════
+    const geometry = new THREE.BufferGeometry();
+    const positions = new Float32Array(PARTICLE_COUNT * 3);
+    const colors = new Float32Array(PARTICLE_COUNT * 3);
+    const targetsBuf = new Float32Array(PARTICLE_COUNT * 3);
+
+    for (let idx = 0; idx < PARTICLE_COUNT; idx++) {
+      const i3 = idx * 3;
+      positions[i3] = (Math.random() - 0.5) * 200;
+      positions[i3 + 1] = (Math.random() - 0.5) * 200;
+      positions[i3 + 2] = (Math.random() - 0.5) * 200;
+    }
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const material = new THREE.PointsMaterial({
+      size: 0.15, map: createParticleTexture(), transparent: true, opacity: 0.94,
+      depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true, sizeAttenuation: true,
+    });
+    scene.add(new THREE.Points(geometry, material));
+
+    // ═════════════════════════════════════════
+    // CONTROLS / HUD / ANNOTATIONS
+    // ═════════════════════════════════════════
+    const controlValues = {};
+    const controlPanel = document.getElementById('controls-panel');
+
+    function addControl(id, label, min, max, initial) {
+      if (controlValues[id] !== undefined) return controlValues[id];
+      controlValues[id] = initial;
+      const g = document.createElement('div'); g.className = 'control-group';
+      const l = document.createElement('div'); l.className = 'control-label'; l.textContent = label;
+      const v = document.createElement('div'); v.className = 'control-value'; v.textContent = initial.toFixed(1);
+      const s = document.createElement('input'); s.type = 'range'; s.min = min; s.max = max;
+      s.step = (max - min) / 200; s.value = initial;
+      s.addEventListener('input', () => { controlValues[id] = parseFloat(s.value); v.textContent = controlValues[id].toFixed(1); });
+      g.append(l, s, v); controlPanel.appendChild(g);
+      return initial;
+    }
+    function getControl(id) { return controlValues[id] || 0; }
+
+    const annotations = {};
+    function annotate(id, position, label) {
+      if (!annotations[id]) {
+        const el = document.createElement('div'); el.className = 'annotation'; el.textContent = label;
+        document.body.appendChild(el);
+        annotations[id] = { el, position: position.clone() };
+      } else { annotations[id].position.copy(position); }
+    }
+    function updateAnnotations() {
+      const hw = innerWidth / 2, hh = innerHeight / 2, p = new THREE.Vector3();
+      for (const k in annotations) {
+        const a = annotations[k]; p.copy(a.position).project(camera);
+        if (p.z > 1) { a.el.style.opacity = '0'; continue; }
+        a.el.style.left = (p.x * hw + hw) + 'px';
+        a.el.style.top = (-p.y * hh + hh) + 'px';
+        a.el.style.opacity = '1';
+      }
+    }
+    function setInfo(t, d) {
+      document.getElementById('hud-title').textContent = t;
+      document.getElementById('hud-desc').textContent = d;
+    }
+
+    addControl("sc", "Scale", 10, 100, 48);
+    addControl("drift", "Flight Drift", 0, 6, 2.2);
+
+    // ═════════════════════════════════════════
+    // ASTRA SHADER (same as before)
+    // ═════════════════════════════════════════
+    const _target = new THREE.Vector3();
+    const _color = new THREE.Color();
+
+    function computeParticle(i, count, time, target, color) {
+      const sc = getControl("sc"), rs = 1, tp = 3, drift = getControl("drift");
+      const TAU = 6.283185307, PI = 3.141592654, norm = i / count, numRotors = 6;
+      const hoverY = Math.sin(time * 0.9) * drift * 0.5 + Math.cos(time * 0.6) * drift * 0.25;
+      const yaw = time * 0.15, pitchAmt = Math.sin(time * 0.45) * 0.06, rollAmt = Math.cos(time * 0.65) * 0.05;
+      const driftX = Math.sin(time * 0.25) * drift * 0.4, driftZ = Math.cos(time * 0.35) * drift * 0.35;
+      let px = 0, py = 0, pz = 0, h = 0, sat = 0, l = 0.5;
+      const ringR = sc * 0.92, ringW = sc * 0.22, ringH = sc * 0.08, platR = sc * 0.68, domeR = sc * 0.13, armLen = sc * 0.52, rotorR = sc * 0.16;
+
+      // ── AIRFOIL RING (82% = ~123,000 particles) ──
+      if (norm < 0.82) { const rn = norm / 0.82, tAng = rn * TAU * 350, crossT = ((i * 13) % 199) / 199.0, crossAng = crossT * TAU, airfoilX = Math.cos(crossAng), airfoilY = Math.sin(crossAng), leadBulge = 1 + 0.35 * Math.max(0, -airfoilX), trailTaper = 1 - 0.2 * Math.max(0, airfoilX), profileW = ringW * leadBulge * trailTaper, heightSquash = 0.55 + 0.45 * (1 - Math.abs(airfoilX)), profileH = ringH * heightSquash, offX = airfoilX * profileW, offY = airfoilY * profileH; px = Math.cos(tAng) * (ringR + offX); py = offY; pz = Math.sin(tAng) * (ringR + offX); const topL = 0.38 + Math.max(0, airfoilY) * 0.42, spec = Math.max(0, Math.cos(tAng - time * 0.3 + 0.5)) * 0.16, edge = (1 - Math.abs(airfoilX)) * 0.1, rim = Math.max(0, Math.cos(crossAng + 1.2)) * 0.08; h = 0; sat = 0; l = topL + spec + edge + rim; }
+      // ── OCTAGONAL EDGE (2%) ──
+      else if (norm < 0.84) { const en = (norm - 0.82) / 0.02, eA = en * TAU, sA = TAU / 8, sec = Math.floor(eA / sA), sT2 = (eA - sec * sA) / sA, a1 = sec * sA + PI / 8, a2 = (sec + 1) * sA + PI / 8; px = Math.cos(a1) * platR * (1 - sT2) + Math.cos(a2) * platR * sT2; py = ((i % 3) - 1) * sc * 0.025 - ringH * 0.2; pz = Math.sin(a1) * platR * (1 - sT2) + Math.sin(a2) * platR * sT2; h = 0; sat = 0; l = 0.13 + Math.sin(sec * 1.2) * 0.02; }
+      // ── PLATFORM FILL (3%) ──
+      else if (norm < 0.87) { const fn = (norm - 0.84) / 0.03, fI = Math.floor(fn * 4000), fR = Math.floor(fI / 63), fC = fI % 63, fr = (fR / 64) * platR * 0.94, fa = (fC / 63) * TAU + fR * 0.27, sA = TAU / 8, fS = Math.floor(((fa % TAU) + TAU) % TAU / sA), mA2 = (fS + 0.5) * sA + PI / 8, cD = Math.cos(fa - mA2), mR = cD > 0.01 ? platR * Math.cos(PI / 8) / cD : platR, ins = fr < Math.min(mR, platR) ? 1 : 0; px = Math.cos(fa) * fr * ins; py = -ringH * 0.2; pz = Math.sin(fa) * fr * ins; h = 0.6; sat = 0.015; l = 0.1 + Math.sin(fr * 0.5 + fa * 3) * 0.015 + (1 - fr / platR) * 0.03; }
+      // ── AVIONICS BAY — flat wide dome (2%) ──
+      else if (norm < 0.89) { const dn = (norm - 0.87) / 0.02, isBase = dn < 0.3, capN = isBase ? 0 : (dn - 0.3) / 0.7; const dA = dn * TAU * 55, wideR = domeR * 1.4; if (isBase) { const bN = dn / 0.3, bAng = bN * TAU * 20, bR = bN * wideR; px = Math.cos(bAng) * bR; py = ringH * 0.15; pz = Math.sin(bAng) * bR; h = 0; sat = 0; l = 0.22 + bN * 0.06; } else { const dP = capN * PI * 0.5, dS = Math.sin(dP), dC = Math.cos(dP), dR2 = wideR * dS; px = Math.cos(dA) * dR2; py = dC * domeR * 0.35 + ringH * 0.15; pz = Math.sin(dA) * dR2; const sp = Math.max(0, Math.cos(dA - time * 0.6) * dS); h = 0.58; sat = 0.05; l = 0.36 + sp * 0.4 + (1 - dS) * 0.1 + dS * 0.1; } }
+      // ── RADIAL ARMS (2%) ──
+      else if (norm < 0.91) { const an = (norm - 0.89) / 0.02, aI = Math.floor(an * numRotors), aT = an * numRotors - aI, aA = aI / numRotors * TAU, reach = (0.18 + aT * 0.82) * armLen, thick = Math.sin(aT * PI) * sc * 0.014, side = ((i % 3) - 1) * thick; px = Math.cos(aA) * reach; py = side * 0.25; pz = Math.sin(aA) * reach; const cA2 = aA + PI * 0.5; px += Math.cos(cA2) * side; pz += Math.sin(cA2) * side; h = 0; sat = 0; l = 0.28 + aT * 0.1; }
+      // ── SPINNING ROTORS (5%) ──
+      else if (norm < 0.96) { const rn2 = (norm - 0.91) / 0.05, rI = Math.floor(rn2 * numRotors), rL = rn2 * numRotors - rI, rA = rI / numRotors * TAU, cx = Math.cos(rA) * armLen, cz = Math.sin(rA) * armLen, bI = Math.floor(rL * 50) % 2, bP = bI / 2 * TAU, dR3 = rL * rotorR, spin = time * rs * TAU + bP + rI * (TAU / numRotors * 0.5), bA = spin + rL * 0.15, bW = Math.sin(rL * PI) * sc * 0.007; px = cx + Math.cos(bA) * dR3; py = ringH * 0.1 + Math.sin(bA * 2 + spin) * bW; pz = cz + Math.sin(bA) * dR3; h = 0.57; sat = 0.12; l = 0.32 + (0.4 + Math.sin(time * 20 + bA * 3) * 0.12) * rL; }
+      // ── THRUST DOWNWASH (2.5%) ──
+      else if (norm < 0.985) { const tn = (norm - 0.96) / 0.025, tI = Math.floor(tn * numRotors), tL = tn * numRotors - tI, tA = tI / numRotors * TAU, cx = Math.cos(tA) * armLen, cz = Math.sin(tA) * armLen, drop = tL * tL * sc * tp * 0.3, spread = tL * rotorR * 0.45, swirl = tL * TAU * 2 + time * rs * 0.25 + i * 0.023; px = cx + Math.cos(swirl) * spread; py = -ringH * 0.6 - drop; pz = cz + Math.sin(swirl) * spread; const fade = 1 - tL; h = 0.57; sat = 0.5 * fade; l = 0.4 * fade * fade * tp * 0.4; }
+      // ── NAV LEDS (1.5%) ──
+      else { const ln2 = (norm - 0.985) / 0.015, lT2 = numRotors * 2, lI2 = Math.floor(ln2 * lT2), lM = ln2 * lT2 - lI2, lIO = lI2 >= numRotors ? 1 : 0, lAI = lI2 % numRotors, lAA = lAI / numRotors * TAU, lRd = (1 - lIO) * armLen * 0.85 + lIO * (ringR - ringW * 0.5), pulse = Math.sin(time * 3.5 + lAI * (TAU / numRotors)) * 0.5 + 0.5, mA3 = lM * TAU * 4, dR4 = sc * 0.01; px = Math.cos(lAA) * lRd + Math.cos(mA3) * dR4; py = ringH * 0.35 + Math.sin(mA3) * dR4; pz = Math.sin(lAA) * lRd + Math.sin(mA3 * 1.1) * dR4; const iF2 = lAI < 3 ? 1 : 0; h = iF2 * 0.35 + (1 - iF2) * 0; sat = 0.9; l = 0.35 + pulse * 0.5; }
+
+      const cY = Math.cos(yaw), sY = Math.sin(yaw), rx = px * cY - pz * sY, rz1 = px * sY + pz * cY;
+      const cP = Math.cos(pitchAmt), sP = Math.sin(pitchAmt), ry1 = py * cP - rz1 * sP, rz2 = py * sP + rz1 * cP;
+      const cR = Math.cos(rollAmt), sR = Math.sin(rollAmt), rx2 = rx * cR - ry1 * sR, ry2 = rx * sR + ry1 * cR;
+      target.set(rx2 + driftX, ry2 + hoverY, rz2 + driftZ);
+      color.setHSL(h, sat, l);
+
+      if (i === 0) {
+        setInfo("ASTRA Hexacopter", "Ducted 6-rotor UAV \u2014 Airfoil ring \u2014 Hand tracking enabled");
+        annotate("name", new THREE.Vector3(driftX, hoverY + sc * 0.65, driftZ), "ASTRA");
+        annotate("ring", new THREE.Vector3(driftX + ringR * 0.72, hoverY, driftZ + ringR * 0.72), "Airfoil Ring");
+        annotate("dome", new THREE.Vector3(driftX, hoverY + domeR * 1.2, driftZ), "Avionics Bay");
+      }
+    }
+
+    // ═════════════════════════════════════════
+    // HAND TRACKING (MediaPipe HandLandmarker)
+    // ═════════════════════════════════════════
+    let handTrackingActive = false;
+    let handLandmarker = null;
+    let videoEl = null;
+    let camCanvas = null;
+    let camCtx = null;
+
+    // Smoothed hand state
+    let smoothX = 0.5, smoothY = 0.5;
+    let prevX = 0.5, prevY = 0.5;
+    let smoothPinchDist = 0;
+    let prevPinchDist = 0;
+    let currentGesture = 'none'; // 'orbit' | 'zoom' | 'pan' | 'pause' | 'none'
+    let gestureTimeout = null;
+    let animPaused = false;
+    let pausedTime = 0;
+
+    // Spherical camera state for hand control
+    let spherical = { theta: 0.85, phi: 1.0, radius: 100 };
+    let panOffset = { x: 0, y: 0 };
+    const HAND_SENSITIVITY_ORBIT = 3.5;
+    const HAND_SENSITIVITY_ZOOM = 120;
+    const HAND_SENSITIVITY_PAN = 80;
+    const SMOOTH_FACTOR = 0.15;
+
+    // Sync spherical from current camera
+    function syncSphericalFromCamera() {
+      const dx = camera.position.x - orbitControls.target.x;
+      const dy = camera.position.y - orbitControls.target.y;
+      const dz = camera.position.z - orbitControls.target.z;
+      spherical.radius = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      spherical.phi = Math.acos(Math.max(-1, Math.min(1, dy / spherical.radius)));
+      spherical.theta = Math.atan2(dx, dz);
+      panOffset.x = orbitControls.target.x;
+      panOffset.y = orbitControls.target.y;
+    }
+
+    function applyCameraFromSpherical() {
+      const sp = Math.sin(spherical.phi);
+      camera.position.set(
+        panOffset.x + spherical.radius * sp * Math.sin(spherical.theta),
+        panOffset.y + spherical.radius * Math.cos(spherical.phi),
+        spherical.radius * sp * Math.cos(spherical.theta)
+      );
+      orbitControls.target.set(panOffset.x, panOffset.y, 0);
+      camera.lookAt(orbitControls.target);
+    }
+
+    // Calculate distance between two landmarks
+    function landmarkDist(a, b) {
+      const dx = a.x - b.x, dy = a.y - b.y;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    // Check if a finger is extended (tip farther from wrist than PIP joint)
+    function isFingerExtended(landmarks, tipIdx, pipIdx) {
+      const wrist = landmarks[0];
+      const tipDist = landmarkDist(landmarks[tipIdx], wrist);
+      const pipDist = landmarkDist(landmarks[pipIdx], wrist);
+      return tipDist > pipDist * 1.1;
+    }
+
+    // Detect gesture from landmarks
+    //   Pointer finger only  → ORBIT
+    //   Peace sign (index+middle) → ZOOM
+    //   Flat hand (all extended) → PAN
+    //   Fist (all curled) → PAUSE
+    function detectGesture(landmarks) {
+      const indexUp = isFingerExtended(landmarks, 8, 6);
+      const middleUp = isFingerExtended(landmarks, 12, 10);
+      const ringUp = isFingerExtended(landmarks, 16, 14);
+      const pinkyUp = isFingerExtended(landmarks, 20, 18);
+
+      const extendedCount = (indexUp ? 1 : 0) + (middleUp ? 1 : 0) + (ringUp ? 1 : 0) + (pinkyUp ? 1 : 0);
+
+      // Fist: nothing extended → pause
+      if (extendedCount === 0) return 'pause';
+      // Pointer: only index → orbit
+      if (indexUp && !middleUp && !ringUp && !pinkyUp) return 'orbit';
+      // Peace sign: index + middle only → zoom
+      if (indexUp && middleUp && !ringUp && !pinkyUp) return 'zoom';
+      // Flat hand: 3+ fingers extended → pan
+      if (extendedCount >= 3) return 'pan';
+      // Fallback
+      return 'pan';
+    }
+
+    function showGesture(type) {
+      const el = document.getElementById('gesture-indicator');
+      const icon = document.getElementById('gesture-icon');
+      const label = document.getElementById('gesture-label');
+      if (type === 'orbit') { icon.textContent = '\u261D\uFE0F'; label.textContent = 'ORBITING'; }
+      else if (type === 'zoom') { icon.textContent = '\u270C\uFE0F'; label.textContent = 'ZOOMING'; }
+      else if (type === 'pan') { icon.textContent = '\u{1F590}'; label.textContent = 'PANNING'; }
+      else if (type === 'pause') { icon.textContent = '\u270A'; label.textContent = 'PAUSED'; }
+      else { el.classList.remove('visible'); return; }
+      el.classList.add('visible');
+      clearTimeout(gestureTimeout);
+      gestureTimeout = setTimeout(() => el.classList.remove('visible'), 800);
+    }
+
+    function processHandResults(results) {
+      // Draw landmarks on cam canvas
+      camCtx.clearRect(0, 0, camCanvas.width, camCanvas.height);
+
+      if (!results.landmarks || results.landmarks.length === 0) {
+        currentGesture = 'none';
+        animPaused = false;
+        updateCamStatus('SEARCHING...', 'var(--orange)');
+        return;
+      }
+
+      const landmarks = results.landmarks[0];
+
+      // Draw connections and dots
+      drawHandLandmarks(landmarks);
+
+      // Palm center (average of wrist + middle finger MCP)
+      const palmX = (landmarks[0].x + landmarks[9].x) / 2;
+      const palmY = (landmarks[0].y + landmarks[9].y) / 2;
+
+      // Smooth tracking
+      smoothX += (palmX - smoothX) * SMOOTH_FACTOR;
+      smoothY += (palmY - smoothY) * SMOOTH_FACTOR;
+
+      // Delta from previous frame
+      const deltaX = smoothX - prevX;
+      const deltaY = smoothY - prevY;
+
+      // Peace sign spread distance for zoom (distance between index + middle tips)
+      const peaceDist = landmarks[8].y; // use index finger Y position for zoom
+      smoothPinchDist += (peaceDist - smoothPinchDist) * SMOOTH_FACTOR;
+      const zoomDelta = smoothPinchDist - prevPinchDist;
+
+      // Gesture detection
+      const gesture = detectGesture(landmarks);
+      if (gesture !== currentGesture) {
+        currentGesture = gesture;
+        showGesture(gesture);
+      }
+
+      // Apply to camera
+      syncSphericalFromCamera();
+
+      if (gesture === 'orbit') {
+        animPaused = false;
+        updateCamStatus('ORBIT', 'var(--green)');
+        spherical.theta -= deltaX * HAND_SENSITIVITY_ORBIT;
+        spherical.phi += deltaY * HAND_SENSITIVITY_ORBIT;
+        spherical.phi = Math.max(0.15, Math.min(Math.PI - 0.15, spherical.phi));
+        applyCameraFromSpherical();
+      } else if (gesture === 'zoom') {
+        animPaused = false;
+        updateCamStatus('ZOOM', 'var(--accent)');
+        // Peace sign: move hand up = zoom in, down = zoom out
+        spherical.radius += zoomDelta * HAND_SENSITIVITY_ZOOM;
+        spherical.radius = Math.max(15, Math.min(250, spherical.radius));
+        applyCameraFromSpherical();
+      } else if (gesture === 'pan') {
+        animPaused = false;
+        updateCamStatus('PAN', 'var(--red)');
+        panOffset.x += deltaX * HAND_SENSITIVITY_PAN;
+        panOffset.y -= deltaY * HAND_SENSITIVITY_PAN;
+        applyCameraFromSpherical();
+      } else if (gesture === 'pause') {
+        animPaused = true;
+        updateCamStatus('PAUSED', 'var(--orange)');
+      }
+
+      prevX = smoothX;
+      prevY = smoothY;
+      prevPinchDist = smoothPinchDist;
+    }
+
+    const HAND_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 4],
+      [0, 5], [5, 6], [6, 7], [7, 8],
+      [5, 9], [9, 10], [10, 11], [11, 12],
+      [9, 13], [13, 14], [14, 15], [15, 16],
+      [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]
+    ];
+
+    function drawHandLandmarks(landmarks) {
+      const w = camCanvas.width, h = camCanvas.height;
+
+      // Connections
+      camCtx.strokeStyle = 'rgba(91,138,245,0.5)';
+      camCtx.lineWidth = 2;
+      for (const [a, b] of HAND_CONNECTIONS) {
+        camCtx.beginPath();
+        camCtx.moveTo(landmarks[a].x * w, landmarks[a].y * h);
+        camCtx.lineTo(landmarks[b].x * w, landmarks[b].y * h);
+        camCtx.stroke();
+      }
+
+      // Dots
+      for (let j = 0; j < landmarks.length; j++) {
+        const lm = landmarks[j];
+        const isFingerTip = [4, 8, 12, 16, 20].includes(j);
+        camCtx.beginPath();
+        camCtx.arc(lm.x * w, lm.y * h, isFingerTip ? 5 : 3, 0, Math.PI * 2);
+        camCtx.fillStyle = isFingerTip ? '#5b8af5' : 'rgba(255,255,255,0.7)';
+        camCtx.fill();
+        if (isFingerTip) {
+          camCtx.beginPath();
+          camCtx.arc(lm.x * w, lm.y * h, 8, 0, Math.PI * 2);
+          camCtx.strokeStyle = 'rgba(91,138,245,0.3)';
+          camCtx.lineWidth = 1;
+          camCtx.stroke();
+        }
+      }
+    }
+
+    function updateCamStatus(text, dotColor) {
+      const el = document.getElementById('cam-status');
+      el.innerHTML = `<span class="dot" style="background:${dotColor}"></span>${text}`;
+    }
+
+    // ── Initialize hand tracking ──
+    async function initHandTracking() {
+      const statusEl = document.getElementById('cam-status');
+      updateCamStatus('LOADING MODEL...', 'var(--orange)');
+
+      try {
+        // Load MediaPipe vision tasks
+        const visionModule = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs');
+        const { FilesetResolver, HandLandmarker } = visionModule;
+
+        const vision = await FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm'
+        );
+
+        handLandmarker = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task',
+            delegate: 'GPU'
+          },
+          runningMode: 'VIDEO',
+          numHands: 1,
+          minHandDetectionConfidence: 0.6,
+          minTrackingConfidence: 0.5,
+        });
+
+        // Start webcam
+        videoEl = document.getElementById('webcam');
+        camCanvas = document.getElementById('cam-canvas');
+        camCtx = camCanvas.getContext('2d');
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: 640, height: 480, facingMode: 'user' }
+        });
+        videoEl.srcObject = stream;
+
+        await new Promise(resolve => { videoEl.onloadeddata = resolve; });
+        camCanvas.width = videoEl.videoWidth;
+        camCanvas.height = videoEl.videoHeight;
+
+        updateCamStatus('TRACKING', 'var(--green)');
+        handTrackingActive = true;
+
+        // Disable orbit controls mouse when hand active
+        // (we keep them enabled as fallback)
+
+        // Sync from current camera position
+        syncSphericalFromCamera();
+        smoothX = 0.5; smoothY = 0.5;
+        prevX = 0.5; prevY = 0.5;
+
+        // Start detection loop
+        detectLoop();
+
+      } catch (err) {
+        console.error('Hand tracking init failed:', err);
+        updateCamStatus('ERROR: ' + err.message, 'var(--red)');
+      }
+    }
+
+    let lastVideoTime = -1;
+    function detectLoop() {
+      if (!handTrackingActive || !handLandmarker) return;
+
+      if (videoEl.currentTime !== lastVideoTime) {
+        lastVideoTime = videoEl.currentTime;
+        const results = handLandmarker.detectForVideo(videoEl, performance.now());
+        processHandResults(results);
+      }
+
+      requestAnimationFrame(detectLoop);
+    }
+
+    function stopHandTracking() {
+      handTrackingActive = false;
+      animPaused = false;
+      if (videoEl && videoEl.srcObject) {
+        videoEl.srcObject.getTracks().forEach(t => t.stop());
+        videoEl.srcObject = null;
+      }
+      currentGesture = 'none';
+      document.getElementById('gesture-indicator').classList.remove('visible');
+    }
+
+    // ── Toggle button ──
+    const toggleBtn = document.getElementById('hand-toggle');
+    const camContainer = document.getElementById('cam-container');
+    let handEnabled = false;
+
+    toggleBtn.addEventListener('click', async () => {
+      handEnabled = !handEnabled;
+      if (handEnabled) {
+        toggleBtn.textContent = 'DISABLE HAND CONTROLS';
+        toggleBtn.classList.add('active');
+        toggleBtn.style.display = 'none'; // hide while cam is visible
+        camContainer.classList.remove('hidden');
+        await initHandTracking();
+        // show a small close button on cam
+      } else {
+        stopHandTracking();
+        toggleBtn.textContent = 'ENABLE HAND CONTROLS';
+        toggleBtn.classList.remove('active');
+        camContainer.classList.add('hidden');
+        toggleBtn.style.display = '';
+      }
+    });
+
+    // Click on cam container to disable
+    camContainer.addEventListener('dblclick', () => {
+      handEnabled = false;
+      stopHandTracking();
+      toggleBtn.textContent = 'ENABLE HAND CONTROLS';
+      toggleBtn.classList.remove('active');
+      camContainer.classList.add('hidden');
+      toggleBtn.style.display = '';
+    });
+
+    // ═════════════════════════════════════════
+    // ANIMATION LOOP
+    // ═════════════════════════════════════════
+    const clock = new THREE.Clock();
+    let frameCount = 0, lastFpsTime = 0;
+    let simTime = 0;
+    let lastRealTime = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const realTime = clock.getElapsedTime();
+      const dt = realTime - lastRealTime;
+      lastRealTime = realTime;
+
+      // Only advance sim time when not paused
+      if (!animPaused) simTime += dt;
+
+      frameCount++;
+      if (realTime - lastFpsTime >= 0.5) {
+        document.getElementById('stat-fps').textContent = Math.round(frameCount / (realTime - lastFpsTime));
+        frameCount = 0; lastFpsTime = realTime;
+      }
+
+      const posAttr = geometry.getAttribute('position');
+      const colAttr = geometry.getAttribute('color');
+      const posArr = posAttr.array;
+      const colArr = colAttr.array;
+
+      for (let idx = 0; idx < PARTICLE_COUNT; idx++) {
+        computeParticle(idx, PARTICLE_COUNT, simTime, _target, _color);
+        const i3 = idx * 3;
+        targetsBuf[i3] = _target.x; targetsBuf[i3 + 1] = _target.y; targetsBuf[i3 + 2] = _target.z;
+        posArr[i3] += (targetsBuf[i3] - posArr[i3]) * LERP_SPEED;
+        posArr[i3 + 1] += (targetsBuf[i3 + 1] - posArr[i3 + 1]) * LERP_SPEED;
+        posArr[i3 + 2] += (targetsBuf[i3 + 2] - posArr[i3 + 2]) * LERP_SPEED;
+        colArr[i3] = _color.r; colArr[i3 + 1] = _color.g; colArr[i3 + 2] = _color.b;
+      }
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+
+      // Only use orbit damping when NOT in hand mode
+      if (!handTrackingActive) { orbitControls.update(); }
+      updateAnnotations();
+      renderer.render(scene, camera);
+    }
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    animate();
+  </script>
+</body>
+
+</html>
